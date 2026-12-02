@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import statistics
 from collections import Counter
 from pathlib import Path
@@ -25,12 +26,27 @@ def analyze(csv_path: Path) -> tuple[dict, list[dict]]:
 
     if not rows:
         raise ValueError("Empty event log")
-    if any(row["event_type"] not in {"hit", "miss", "move"} for row in rows):
-        raise ValueError("Unexpected event type")
-    if any(not row["reaction_time"] for row in rows if row["event_type"] == "hit"):
-        raise ValueError("Hit event without reaction_time")
-    if any(row["reaction_time"] for row in rows if row["event_type"] != "hit"):
-        raise ValueError("Reaction time is only defined for hit events")
+    for line_number, row in enumerate(rows, start=2):
+        if None in row or any(value is None for value in row.values()):
+            raise ValueError(f"CSV line {line_number}: incomplete or extra columns")
+        if not row["player_id"] or not row["session_id"] or not row["timestamp"]:
+            raise ValueError(f"CSV line {line_number}: missing required identifier or timestamp")
+        event_type = row["event_type"]
+        if event_type not in {"hit", "miss", "move"}:
+            raise ValueError(f"CSV line {line_number}: unexpected event_type {event_type!r}")
+        value = row["reaction_time"]
+        if event_type != "hit":
+            if value:
+                raise ValueError(f"CSV line {line_number}: reaction_time must be empty for {event_type}")
+            continue
+        if not value:
+            raise ValueError(f"CSV line {line_number}: missing reaction_time for hit")
+        try:
+            reaction_time = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"CSV line {line_number}: reaction_time must be numeric") from None
+        if not math.isfinite(reaction_time) or reaction_time <= 0:
+            raise ValueError(f"CSV line {line_number}: reaction_time must be finite and positive")
 
     counts = Counter(row["event_type"] for row in rows)
     hit_rows = [row for row in rows if row["event_type"] == "hit"]
